@@ -172,6 +172,40 @@ extension SyncManager: WCSessionDelegate {
     }
     #endif
 
+    // MARK: Fotocamera remota (comandi in tempo reale)
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        #if os(iOS)
+        guard let command = RemoteCameraCommand(message) else { return replyHandler([:]) }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { replyHandler(RemoteCameraLink.shared.handle(command)) }
+        }
+        #else
+        replyHandler([:])
+        #endif
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        #if os(iOS)
+        guard let command = RemoteCameraCommand(message) else { return }
+        Task { @MainActor in _ = RemoteCameraLink.shared.handle(command) }
+        #else
+        let name = message[RemoteCameraWire.key] as? String
+        let state = RemoteCameraState(message)
+        Task { @MainActor in
+            var event: [String: Any] = state.dict
+            event[RemoteCameraWire.key] = name
+            RemoteCameraLink.shared.receiveEvent(event)
+        }
+        #endif
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
+        #if os(watchOS)
+        Task { @MainActor in RemoteCameraLink.shared.receiveData(messageData) }
+        #endif
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         let kind = userInfo["kind"] as? String
         let data = userInfo["data"] as? Data

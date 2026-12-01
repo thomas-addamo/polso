@@ -161,6 +161,7 @@ struct ChatView: View {
                     isSending: chat.isSending(conversationID),
                     onPhotos: { showPhotos = true },
                     onCamera: { showCamera = true },
+                    onRemoteCamera: { RemoteCameraLink.shared.presentedConversation = conversationID },
                     onPDF: { showPDFImporter = true },
                     onSend: send
                 )

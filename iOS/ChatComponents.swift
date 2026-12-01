@@ -339,6 +339,7 @@ struct ChatInputBar: View {
     let isSending: Bool
     let onPhotos: () -> Void
     let onCamera: () -> Void
+    var onRemoteCamera: () -> Void = {}
     let onPDF: () -> Void
     let onSend: () -> Void
 
@@ -446,6 +447,7 @@ struct ChatInputBar: View {
             Button("Allega un PDF", systemImage: "doc.richtext", action: onPDF)
             if AVCaptureDevice.default(for: .video) != nil {
                 Button("Scatta una foto", systemImage: "camera", action: onCamera)
+                Button("Scatta dal Watch", systemImage: "applewatch", action: onRemoteCamera)
             }
         } label: {
             Image(systemName: "plus")

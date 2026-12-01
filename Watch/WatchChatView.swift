@@ -61,7 +61,19 @@ struct WatchChatView: View {
 
                     replyButton
                         .padding(.top, 4)
-                        .id("bottom")
+
+                    NavigationLink {
+                        WatchRemoteCameraView(conversationID: conversationID)
+                    } label: {
+                        Label("Foto con l'iPhone", systemImage: "camera.fill")
+                            .font(.footnote.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .modifier(WatchGlassCapsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(chat.isSending(conversationID))
+                    .id("bottom")
                 }
             }
             .defaultScrollAnchor(.bottom)

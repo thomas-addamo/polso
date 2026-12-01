@@ -10,6 +10,8 @@ struct RootView: View {
     @State private var menuOpen = false
     @State private var dragOffset: CGFloat = 0
     @State private var showSettings = false
+    @State private var remoteCamera = RemoteCameraLink.shared
+    @State private var showRemoteCamera = false
 
     private let spring = Animation.spring(response: 0.38, dampingFraction: 0.86)
 
@@ -62,6 +64,32 @@ struct RootView: View {
             if let selectedID, store.conversation(selectedID) == nil { selectInitialChat() }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        // Fotocamera comandata dal Watch: si apre dal menu "+" o direttamente dal Watch.
+        .fullScreenCover(isPresented: $showRemoteCamera, onDismiss: {
+            remoteCamera.presentedConversation = nil
+        }) {
+            if let id = remoteCamera.presentedConversation {
+                RemoteCameraView(conversationID: id)
+            }
+        }
+        .onChange(of: remoteCamera.presentedConversation) { _, id in
+            guard let id else { showRemoteCamera = false; return }
+            if store.conversation(id) != nil, id != selectedID { select(id) }
+            setMenu(false)
+            // Da qualsiasi schermata: se sono aperte le Impostazioni, prima le chiude.
+            if showSettings {
+                showSettings = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    if remoteCamera.presentedConversation == id { showRemoteCamera = true }
+                }
+            } else {
+                showRemoteCamera = true
+            }
+        }
+        .onChange(of: remoteCamera.sentConversation) { _, id in
+            // Foto inviata dal Watch: sull'iPhone si apre quella chat (anche se è nuova).
+            if let id, store.conversation(id) != nil { select(id) }
+        }
     }
 
     @ViewBuilder

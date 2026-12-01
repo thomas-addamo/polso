@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// Foto con l'iPhone in una chat nuova (l'iPhone la crea quando invii).
+struct NewPhotoChat: Hashable {
+    let id: UUID
+}
+
 /// Sul Watch si vedono solo le chat già esistenti (create sull'iPhone).
 struct WatchConversationListView: View {
     @Environment(ConversationStore.self) private var store
@@ -15,13 +20,19 @@ struct WatchConversationListView: View {
                         text: "Apri l'app sull'iPhone e inserisci la chiave API."
                     )
                 } else if store.visibleConversations.isEmpty {
-                    placeholder(
-                        icon: "bubble.left.and.bubble.right",
-                        title: "Nessuna chat",
-                        text: "Crea una chat sull'iPhone: comparirà qui."
-                    )
+                    VStack(spacing: 10) {
+                        placeholder(
+                            icon: "bubble.left.and.bubble.right",
+                            title: "Nessuna chat",
+                            text: "Crea una chat sull'iPhone: comparirà qui."
+                        )
+                        photoLink
+                    }
                 } else {
                     List {
+                        photoLink
+                            .listRowBackground(Color.clear)
+
                         ForEach(store.visibleConversations) { conversation in
                             NavigationLink(value: conversation.id) {
                                 row(conversation)
@@ -46,7 +57,22 @@ struct WatchConversationListView: View {
             .navigationDestination(for: UUID.self) { id in
                 WatchChatView(conversationID: id)
             }
+            .navigationDestination(for: NewPhotoChat.self) { chat in
+                WatchRemoteCameraView(conversationID: chat.id, newChat: true)
+            }
         }
+    }
+
+    /// Scatta con l'iPhone senza aprire una chat: la foto parte in una chat nuova.
+    private var photoLink: some View {
+        NavigationLink(value: NewPhotoChat(id: UUID())) {
+            Label("Foto con l'iPhone", systemImage: "camera.fill")
+                .font(.footnote.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .modifier(WatchGlassCapsule(prominent: true))
+        }
+        .buttonStyle(.plain)
     }
 
     private func row(_ conversation: Conversation) -> some View {
