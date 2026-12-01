@@ -458,6 +458,10 @@ extension ChatService {
                 }
             }
             if answersWithOwnKey { try await answerWithOwnKey(in: id, room: room, client: client) }
+            if errors[id] == nil, let latest = store.conversation(id),
+               let last = latest.messages.last, last.role == .assistant {
+                ReplyNotifier.shared.replyReady(conversation: latest, text: last.text, mode: settings.replyAlert)
+            }
         } catch is CancellationError {
             errors[id] = "Richiesta annullata."
         } catch where ConnectionDrop.matches(error) {

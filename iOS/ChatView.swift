@@ -73,6 +73,12 @@ struct ChatView: View {
         } message: {
             Text(attachmentError ?? "")
         }
+        .onAppear { ReplyNotifier.shared.visibleConversation = conversationID }
+        .onDisappear {
+            if ReplyNotifier.shared.visibleConversation == conversationID {
+                ReplyNotifier.shared.visibleConversation = nil
+            }
+        }
         .task(id: conversation?.sharedRoom) {
             // Chat condivisa: messaggi e risposte degli altri arrivano in diretta.
             guard conversation?.isShared == true else { return }

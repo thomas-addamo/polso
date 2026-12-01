@@ -84,6 +84,19 @@ struct SettingsView: View {
                         Text("\(settings.models.count) modelli disponibili dai provider collegati. Il costo stimato e la spesa del mese valgono solo per i modelli Claude.")
                     }
                 }
+
+                Section {
+                    Picker("Avviso a risposta pronta", selection: $settings.replyAlert) {
+                        ForEach(ReplyAlert.allCases) { Text($0.label).tag($0) }
+                    }
+                    .onChange(of: settings.replyAlert) { _, mode in
+                        ReplyNotifier.shared.requestPermissionIfNeeded(mode)
+                    }
+                } header: {
+                    Text("Avvisi")
+                } footer: {
+                    Text("Ti avvisa quando Claude ha finito di rispondere e non stai guardando quella chat (telefono bloccato, app in background o un'altra chat aperta). Con «Solo vibrazione» il telefono vibra senza suono. Se non arriva niente, attiva le notifiche di Polso in Impostazioni di iOS.")
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())

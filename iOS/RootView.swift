@@ -50,7 +50,13 @@ struct RootView: View {
             .simultaneousGesture(dragGesture(menuWidth: menuWidth))
         }
         .ignoresSafeArea()
-        .onAppear(perform: selectInitialChat)
+        .onAppear {
+            selectInitialChat()
+            // Toccando l'avviso "risposta pronta" si apre quella chat.
+            ReplyNotifier.shared.onOpen = { id in
+                if store.conversation(id) != nil { select(id) }
+            }
+        }
         .onChange(of: store.conversations.map(\.id)) {
             // La chat aperta è stata eliminata (anche dal Watch): ne apre un'altra.
             if let selectedID, store.conversation(selectedID) == nil { selectInitialChat() }

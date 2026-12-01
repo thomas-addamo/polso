@@ -162,6 +162,10 @@ final class SettingsStore {
     var effort: Effort {
         didSet { defaults.set(effort.rawValue, forKey: "effort"); notify() }
     }
+    /// Avviso quando Claude ha finito di rispondere: suono, solo vibrazione o niente.
+    var replyAlert: ReplyAlert = ReplyAlert(rawValue: UserDefaults.standard.string(forKey: "replyAlert") ?? "") ?? .sound {
+        didSet { defaults.set(replyAlert.rawValue, forKey: "replyAlert") }
+    }
 
     /// Solo su iPhone: invia le impostazioni al Watch quando cambiano.
     @ObservationIgnored var onChange: (() -> Void)?
@@ -395,6 +399,7 @@ final class ChatService {
             latest.messages.append(reply)
             latest.updatedAt = Date()
             store.upsert(latest)
+            ReplyNotifier.shared.replyReady(conversation: latest, text: reply.text, mode: settings.replyAlert)
         } catch is CancellationError {
             errors[id] = "Richiesta annullata."
         } catch where ConnectionDrop.matches(error) {
