@@ -5,6 +5,7 @@ struct PolsoApp: App {
     @State private var store: ConversationStore
     @State private var settings: SettingsStore
     @State private var chat: ChatService
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let store = ConversationStore()
@@ -23,6 +24,15 @@ struct PolsoApp: App {
                 .environment(chat)
                 .tint(Theme.accent)
                 .task { await settings.refreshModels() }
+                .onChange(of: scenePhase) { _, phase in
+                    // Chat condivise: recupera quello che è arrivato mentre l'app era chiusa.
+                    if phase == .active {
+                        Task {
+                            await chat.refreshAllShared()
+                            await chat.resumeInterrupted()
+                        }
+                    }
+                }
         }
     }
 }

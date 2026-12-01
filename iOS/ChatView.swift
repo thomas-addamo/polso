@@ -73,6 +73,11 @@ struct ChatView: View {
         } message: {
             Text(attachmentError ?? "")
         }
+        .task(id: conversation?.sharedRoom) {
+            // Chat condivisa: messaggi e risposte degli altri arrivano in diretta.
+            guard conversation?.isShared == true else { return }
+            await chat.follow(conversationID)
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: sendCount)
         .sensoryFeedback(.success, trigger: lastAssistantID)
     }
@@ -168,7 +173,7 @@ struct ChatView: View {
                 message: message,
                 modelName: message.model.map(settings.displayName(for:)),
                 symbol: conversation.assistantSymbol,
-                onRegenerate: isLast && !chat.isSending(conversationID)
+                onRegenerate: isLast && !chat.isSending(conversationID) && !conversation.isShared
                     ? { Task { await chat.regenerate(conversationID) } }
                     : nil
             )
@@ -202,12 +207,23 @@ struct ChatView: View {
                     }
                 }
             }
+            if conversation.isShared {
+                Section("Chat condivisa · \(chat.inviteCode(conversationID) ?? "")") {
+                    ForEach(conversation.sharedMembers ?? [], id: \.self) { name in
+                        Label(name, systemImage: "person")
+                    }
+                }
+            }
         } label: {
             VStack(spacing: 1) {
                 Text(conversation.title)
                     .font(.headline)
                     .lineLimit(1)
                 HStack(spacing: 3) {
+                    if conversation.isShared {
+                        Image(systemName: "person.2.fill").font(.system(size: 9))
+                        Text("\(conversation.sharedMembers?.count ?? 1) ·")
+                    }
                     if conversation.providerID != .anthropic {
                         Image(systemName: conversation.providerID.icon).font(.system(size: 9))
                     }

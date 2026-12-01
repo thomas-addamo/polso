@@ -37,6 +37,8 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var costUSD: Double? = nil
     /// Immagini allegate dall'utente (file salvati in ImageStore).
     var attachments: [Attachment]? = nil
+    /// Chat condivise: nome di chi ha scritto il messaggio (nil = io).
+    var author: String? = nil
 
     var hasAttachments: Bool { !(attachments ?? []).isEmpty }
 }
@@ -137,6 +139,12 @@ struct Conversation: Codable, Identifiable, Hashable, Sendable {
     var createdAt = Date()
     var updatedAt = Date()
     var messages: [ChatMessage] = []
+    /// Codice della chat condivisa sul bridge (nil = chat solo mia).
+    var sharedRoom: String? = nil
+    /// Persone nella chat condivisa.
+    var sharedMembers: [String]? = nil
+
+    var isShared: Bool { sharedRoom != nil }
 
     var preview: String {
         guard let last = messages.last else { return "Nessun messaggio" }

@@ -10,6 +10,14 @@ struct UserMessageView: View {
     let onImageTap: (Attachment) -> Void
 
     var body: some View {
+        if let author = message.author {
+            OtherPersonMessageView(message: message, author: author)
+        } else {
+            ownMessage
+        }
+    }
+
+    private var ownMessage: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let attachments = message.attachments, !attachments.isEmpty {
                 let documents = attachments.filter(\.isPDF)
@@ -42,6 +50,36 @@ struct UserMessageView: View {
             if !message.text.isEmpty {
                 Button("Copia", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             }
+        }
+    }
+}
+
+/// Chat condivise: messaggio di un'altra persona, a sinistra con il suo nome.
+struct OtherPersonMessageView: View {
+    let message: ChatMessage
+    let author: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(author)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 6)
+            Text(MarkdownText.render(message.text.isEmpty ? "📎 allegato" : message.text))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .background(
+                    Color(uiColor: .secondarySystemBackground),
+                    in: UnevenRoundedRectangle(
+                        topLeadingRadius: 6, bottomLeadingRadius: 22,
+                        bottomTrailingRadius: 22, topTrailingRadius: 22, style: .continuous
+                    )
+                )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 52)
+        .contextMenu {
+            Button("Copia", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         }
     }
 }

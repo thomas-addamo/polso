@@ -1,6 +1,6 @@
 import Foundation
 
-/// Client per i servizi con API compatibile con OpenAI (Groq, OpenAI, OpenRouter, Mistral).
+/// Client per i servizi con API compatibile con OpenAI (Groq, OpenAI, OpenRouter, Mistral e il bridge Claude).
 struct OpenAICompatibleClient: Sendable {
     let provider: ProviderID
     let apiKey: String
@@ -13,10 +13,12 @@ struct OpenAICompatibleClient: Sendable {
     ]
 
     private func makeRequest(_ path: String, method: String = "GET", body: Data? = nil) -> URLRequest {
-        var request = URLRequest(url: provider.baseURL.appendingPathComponent(path))
+        // Per il bridge indirizzo e token arrivano dal codice di collegamento.
+        let link = provider == .bridge ? BridgeLink(apiKey) : nil
+        var request = URLRequest(url: (link?.baseURL ?? provider.baseURL).appendingPathComponent(path))
         request.httpMethod = method
         request.timeoutInterval = 600
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(link?.token ?? apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if provider == .openrouter {
             request.setValue("Polso", forHTTPHeaderField: "X-Title")
@@ -52,6 +54,7 @@ struct OpenAICompatibleClient: Sendable {
     func streamChat(
         model: String,
         messages: [JSONValue],
+        effort: Effort? = nil,
         onText: @escaping @MainActor (String) -> Void
     ) async throws -> StreamResult {
         var body: [String: JSONValue] = [
@@ -62,6 +65,9 @@ struct OpenAICompatibleClient: Sendable {
         // OpenAI e Groq usano il nome nuovo del parametro; gli altri quello classico.
         let tokensKey = (provider == .openai || provider == .groq) ? "max_completion_tokens" : "max_tokens"
         body[tokensKey] = .number(Double(AppConstants.maxTokens))
+        if provider == .bridge, let effort {
+            body["reasoning_effort"] = .string(effort.rawValue)
+        }
         if provider != .mistral {
             body["stream_options"] = ["include_usage": true]
         }

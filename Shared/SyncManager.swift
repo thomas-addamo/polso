@@ -89,6 +89,7 @@ final class SyncManager: NSObject {
         for (provider, key) in settings.apiKeys { keys[provider.rawValue] = key }
         try? session?.updateApplicationContext([
             "apiKeys": keys,
+            "sharedChatCode": settings.sharedChatCode ?? "",
             "defaultModel": settings.defaultModel,
             "defaultProvider": settings.defaultProvider.rawValue,
             "effort": settings.effort.rawValue,
@@ -137,8 +138,10 @@ final class SyncManager: NSObject {
         if keys.isEmpty, let legacy = context["apiKey"] as? String, !legacy.isEmpty {
             keys[ProviderID.anthropic.rawValue] = legacy
         }
+        let sharedChatCode = (context["sharedChatCode"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         settings?.applyRemote(
             keys: keys,
+            sharedChatCode: sharedChatCode,
             defaultModel: context["defaultModel"] as? String,
             defaultProvider: context["defaultProvider"] as? String,
             effort: context["effort"] as? String
@@ -198,9 +201,11 @@ extension SyncManager: WCSessionDelegate {
         let model = applicationContext["defaultModel"] as? String
         let provider = applicationContext["defaultProvider"] as? String
         let effort = applicationContext["effort"] as? String
+        let sharedChatCode = applicationContext["sharedChatCode"] as? String
         Task { @MainActor in
             self.applySettings([
-                "apiKeys": keys as Any, "apiKey": legacyKey as Any, "defaultModel": model as Any,
+                "apiKeys": keys as Any, "apiKey": legacyKey as Any, "sharedChatCode": sharedChatCode as Any,
+                "defaultModel": model as Any,
                 "defaultProvider": provider as Any, "effort": effort as Any,
             ])
         }

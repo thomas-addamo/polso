@@ -146,6 +146,9 @@ final class SettingsStore {
     private let defaults = UserDefaults.standard
 
     private(set) var apiKeys: [ProviderID: String] = [:]
+    /// Codice "solo chat condivise" di un bridge altrui: chat condivise sì, Claude del bridge no
+    /// (le risposte usano le mie chiavi API).
+    private(set) var sharedChatCode: String?
     private(set) var models: [ModelInfo] = []
     var isLoadingModels = false
     var modelsError: String?
@@ -184,6 +187,17 @@ final class SettingsStore {
             if let key = Keychain.get(provider.keychainAccount), !key.isEmpty { keys[provider] = key }
         }
         apiKeys = keys
+        sharedChatCode = Keychain.get(Self.sharedChatAccount)
+    }
+
+    private static let sharedChatAccount = "polso.sharedChatCode"
+
+    func setSharedChatCode(_ code: String?) {
+        let trimmed = code?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        Keychain.set(value, for: Self.sharedChatAccount)
+        sharedChatCode = value
+        notify()
     }
 
     // MARK: Chiavi
@@ -213,13 +227,14 @@ final class SettingsStore {
     }
 
     /// Impostazioni ricevute dall'iPhone (sul Watch).
-    func applyRemote(keys: [String: String], defaultModel: String?, defaultProvider: String?, effort: String?) {
+    func applyRemote(keys: [String: String], sharedChatCode: String?, defaultModel: String?, defaultProvider: String?, effort: String?) {
         suppressNotify = true
         defer { suppressNotify = false }
         for provider in ProviderID.allCases {
             let remote = keys[provider.rawValue]
             if remote != apiKeys[provider] { setAPIKey(remote, for: provider) }
         }
+        if sharedChatCode != self.sharedChatCode { setSharedChatCode(sharedChatCode) }
         if let defaultModel, !defaultModel.isEmpty { self.defaultModel = defaultModel }
         if let defaultProvider, let value = ProviderID(rawValue: defaultProvider) { self.defaultProvider = value }
         if let effort, let value = Effort(rawValue: effort) { self.effort = value }
@@ -266,6 +281,11 @@ final class SettingsStore {
         models = merged
         saveModels()
         modelsError = failures.isEmpty ? nil : failures.joined(separator: "\n")
+        // Se il provider predefinito non ha una chiave configurata, passa al primo disponibile.
+        if apiKeys[defaultProvider] == nil, let first = merged.first {
+            defaultProvider = first.provider
+            defaultModel = first.id
+        }
     }
 
     func models(for provider: ProviderID) -> [ModelInfo] {
@@ -302,12 +322,16 @@ final class SettingsStore {
 
 @Observable @MainActor
 final class ChatService {
-    private(set) var streamingText: [UUID: String] = [:]
-    private(set) var sending: Set<UUID> = []
+    var streamingText: [UUID: String] = [:]
+    var sending: Set<UUID> = []
     var errors: [UUID: String] = [:]
 
-    private let store: ConversationStore
-    private let settings: SettingsStore
+    let store: ConversationStore
+    let settings: SettingsStore
+    /// Chat condivise: richieste mie in corso (per non contare due volte il testo in diretta).
+    @ObservationIgnored var ownSharedRequests: Set<UUID> = []
+    /// Richieste interrotte dal blocco del telefono: riprendono quando l'app torna attiva.
+    @ObservationIgnored var interrupted: Set<UUID> = []
 
     init(store: ConversationStore, settings: SettingsStore) {
         self.store = store
@@ -328,12 +352,16 @@ final class ChatService {
         }
         conversation.updatedAt = Date()
         store.upsert(conversation)
-        await generateReply(for: id)
+        if conversation.isShared {
+            await sendShared(conversation.messages.last, in: id)
+        } else {
+            await generateReply(for: id)
+        }
     }
 
     /// Scarta l'ultima risposta e ne chiede una nuova.
     func regenerate(_ id: UUID) async {
-        guard !sending.contains(id), var conversation = store.conversation(id) else { return }
+        guard !sending.contains(id), var conversation = store.conversation(id), !conversation.isShared else { return }
         while conversation.messages.last?.role == .assistant { conversation.messages.removeLast() }
         conversation.updatedAt = Date()
         store.upsert(conversation)
@@ -343,6 +371,7 @@ final class ChatService {
     /// Chiede una risposta per l'ultimo messaggio dell'utente (usato anche per "Riprova").
     func generateReply(for id: UUID) async {
         guard let conversation = store.conversation(id), !sending.contains(id) else { return }
+        if conversation.isShared { return await sendShared(nil, in: id) }
         let provider = conversation.providerID
         guard let apiKey = settings.apiKey(for: provider), !apiKey.isEmpty else {
             errors[id] = "Manca la chiave API di \(provider.name). Aggiungila nelle impostazioni dell'iPhone."
@@ -351,27 +380,67 @@ final class ChatService {
 
         sending.insert(id)
         errors[id] = nil
+        interrupted.remove(id)
         streamingText[id] = ""
+        let keepAlive = KeepAlive("Risposta di Polso")
         defer {
             sending.remove(id)
             streamingText[id] = nil
+            keepAlive.end()
         }
 
+        do {
+            let reply = try await streamReply(for: conversation, provider: provider, apiKey: apiKey, id: id)
+            var latest = store.conversation(id) ?? conversation
+            latest.messages.append(reply)
+            latest.updatedAt = Date()
+            store.upsert(latest)
+        } catch is CancellationError {
+            errors[id] = "Richiesta annullata."
+        } catch where ConnectionDrop.matches(error) {
+            interrupted.insert(id)
+            errors[id] = ConnectionDrop.message
+        } catch {
+            errors[id] = error.localizedDescription
+        }
+    }
+
+    /// Quando l'app torna attiva: riprende le richieste interrotte dal blocco del telefono.
+    func resumeInterrupted() async {
+        let ids = interrupted
+        interrupted.removeAll()
+        for id in ids {
+            guard let conversation = store.conversation(id), !sending.contains(id) else { continue }
+            errors[id] = nil
+            if conversation.isShared {
+                // Il bridge ha continuato a rispondere: prima recupero la chat dal server.
+                await refreshShared(id)
+                if store.conversation(id)?.messages.last?.role == .user {
+                    await sendShared(nil, in: id)
+                }
+            } else if conversation.messages.last?.role == .user {
+                await generateReply(for: id)
+            }
+        }
+    }
+
+    /// Chiede la risposta al provider e la restituisce come messaggio (il testo arriva in diretta in `streamingText[id]`).
+    func streamReply(for conversation: Conversation, provider: ProviderID, apiKey: String, id: UUID) async throws -> ChatMessage {
         let client = AnthropicClient(apiKey: apiKey)
         let effort = settings.effortParameter(for: conversation.model)
         let onText: @MainActor (String) -> Void = { [weak self] delta in
             self?.streamingText[id, default: ""] += delta
         }
 
-        do {
-            let result: StreamResult
-            if provider != .anthropic {
-                result = try await OpenAICompatibleClient(provider: provider, apiKey: apiKey).streamChat(
-                    model: conversation.model,
-                    messages: PayloadBuilder.openAIMessages(for: conversation),
-                    onText: onText
-                )
-            } else {
+        let result: StreamResult
+        if provider != .anthropic {
+            result = try await OpenAICompatibleClient(provider: provider, apiKey: apiKey).streamChat(
+                model: conversation.model,
+                messages: PayloadBuilder.openAIMessages(for: conversation),
+                effort: provider == .bridge ? settings.effort : nil,
+                onText: onText
+            )
+        } else {
             do {
                 result = try await client.streamMessage(
                     model: conversation.model,
@@ -390,30 +459,22 @@ final class ChatService {
                     onText: onText
                 )
             }
-            }
-
-            let refused = result.stopReason == "refusal"
-            var text = result.text
-            if text.isEmpty { text = refused ? "La richiesta è stata rifiutata." : "(risposta vuota)" }
-            if result.stopReason == "max_tokens" { text += "\n\n_(risposta troncata)_" }
-
-            let servedModel = result.model ?? conversation.model
-            var latest = store.conversation(id) ?? conversation
-            latest.messages.append(ChatMessage(
-                role: .assistant,
-                text: text,
-                model: servedModel,
-                rawContent: refused ? nil : result.content,
-                isRefusal: refused,
-                usage: result.usage,
-                costUSD: provider == .anthropic ? Pricing.cost(model: servedModel, usage: result.usage) : nil
-            ))
-            latest.updatedAt = Date()
-            store.upsert(latest)
-        } catch is CancellationError {
-            errors[id] = "Richiesta annullata."
-        } catch {
-            errors[id] = error.localizedDescription
         }
+
+        let refused = result.stopReason == "refusal"
+        var text = result.text
+        if text.isEmpty { text = refused ? "La richiesta è stata rifiutata." : "(risposta vuota)" }
+        if result.stopReason == "max_tokens" { text += "\n\n_(risposta troncata)_" }
+
+        let servedModel = result.model ?? conversation.model
+        return ChatMessage(
+            role: .assistant,
+            text: text,
+            model: servedModel,
+            rawContent: refused ? nil : result.content,
+            isRefusal: refused,
+            usage: result.usage,
+            costUSD: provider == .anthropic ? Pricing.cost(model: servedModel, usage: result.usage) : nil
+        )
     }
 }

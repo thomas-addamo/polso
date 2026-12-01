@@ -24,6 +24,10 @@ targets:
         UILaunchScreen: {}
         NSCameraUsageDescription: Polso usa la fotocamera per scattare foto da inviare a Claude.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Polso si collega al tuo bridge Claude sulla rete locale.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thomasaddamo.polso
@@ -42,6 +46,9 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.thomasaddamo.polso
         WKRunsIndependentlyOfCompanionApp: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thomasaddamo.polso.watchkitapp
