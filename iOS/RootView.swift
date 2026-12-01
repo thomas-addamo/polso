@@ -5,6 +5,7 @@ import UIKit
 struct RootView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(SettingsStore.self) private var settings
+    @Environment(ChatService.self) private var chat
 
     @State private var selectedID: UUID?
     @State private var menuOpen = false
@@ -12,6 +13,8 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var remoteCamera = RemoteCameraLink.shared
     @State private var showRemoteCamera = false
+    @State private var cameraLaunch = CameraLaunch.shared
+    @State private var showBurstCamera = false
 
     private let spring = Animation.spring(response: 0.38, dampingFraction: 0.86)
 
@@ -86,6 +89,21 @@ struct RootView: View {
                 showRemoteCamera = true
             }
         }
+        // Tasto "Polso" (schermata di blocco, Centro di Controllo, tasto Azione): fotocamera in sequenza.
+        .fullScreenCover(isPresented: $showBurstCamera) {
+            BurstCameraView { attachments in sendBurst(attachments) }
+        }
+        .onChange(of: cameraLaunch.pending, initial: true) { _, pending in
+            guard pending else { return }
+            cameraLaunch.pending = false
+            setMenu(false)
+            if showSettings {
+                showSettings = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showBurstCamera = true }
+            } else {
+                showBurstCamera = true
+            }
+        }
         .onChange(of: remoteCamera.sentConversation) { _, id in
             // Foto inviata dal Watch: sull'iPhone si apre quella chat (anche se è nuova).
             if let id, store.conversation(id) != nil { select(id) }
@@ -157,6 +175,15 @@ struct RootView: View {
     private func select(_ id: UUID) {
         selectedID = id
         setMenu(false)
+    }
+
+    /// L'ultima chat usata: quella con l'ultima attività; se non ce ne sono, una chat nuova.
+    private func sendBurst(_ attachments: [Attachment]) {
+        guard !attachments.isEmpty else { return }
+        let last = store.conversations.filter { !$0.messages.isEmpty }.max { $0.updatedAt < $1.updatedAt }
+        let id = last?.id ?? newChat()
+        select(id)
+        Task { await chat.send("", attachments: attachments, to: id) }
     }
 
     private func selectInitialChat() {

@@ -35,6 +35,23 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: PolsoWatch
+      - target: PolsoControls
+  PolsoControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - iOSControls
+      - iOS/OpenCameraIntent.swift
+    info:
+      path: iOSControls/Info.plist
+      properties:
+        CFBundleDisplayName: Polso
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thomasaddamo.polso.controls
+        TARGETED_DEVICE_FAMILY: "1"
   PolsoWatch:
     type: application
     platform: watchOS
