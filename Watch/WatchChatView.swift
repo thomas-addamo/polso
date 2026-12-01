@@ -8,6 +8,9 @@ struct WatchChatView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(ChatService.self) private var chat
 
+    /// Quanti messaggi mostrare: sullo schermo piccolo una chat lunga, tutta insieme, rallenta e fa scorrere male.
+    @State private var visibleCount = 16
+
     private var conversation: Conversation? { store.conversation(conversationID) }
 
     var body: some View {
@@ -25,10 +28,23 @@ struct WatchChatView: View {
     private func content(_ conversation: Conversation) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 10) {
+                // VStack normale (non "lazy"): con messaggi di altezza diversa la versione lazy
+                // sbagliava le misure, finiva in una zona vuota e poi si bloccava.
+                VStack(spacing: 10) {
                     modelChip(conversation)
 
-                    ForEach(conversation.messages) { message in
+                    let hidden = max(0, conversation.messages.count - visibleCount)
+                    if hidden > 0 {
+                        Button("Messaggi precedenti (\(hidden))", systemImage: "arrow.up") {
+                            visibleCount += 16
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.accentLight)
+                        .padding(.vertical, 4)
+                    }
+
+                    ForEach(conversation.messages.suffix(visibleCount)) { message in
                         WatchMessageView(message: message, symbol: conversation.assistantSymbol).id(message.id)
                     }
 
@@ -73,7 +89,8 @@ struct WatchChatView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(chat.isSending(conversationID))
-                    .id("bottom")
+
+                    Color.clear.frame(height: 1).id("bottom")
                 }
             }
             .defaultScrollAnchor(.bottom)
