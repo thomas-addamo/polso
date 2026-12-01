@@ -34,7 +34,16 @@ struct BurstCameraView: View {
 
                 if !shots.isEmpty { strip }
 
-                ZStack {
+                // Tre zone di pari larghezza: lo scatto resta sempre al centro.
+                HStack {
+                    Button { camera.flip() } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath.camera")
+                            .font(.title3).frame(width: 52, height: 52)
+                    }
+                    .modifier(GlassCircle())
+                    .accessibilityLabel("Cambia fotocamera")
+                    .frame(maxWidth: .infinity)
+
                     Button(action: shoot) {
                         ZStack {
                             Circle().strokeBorder(.white, lineWidth: 4).frame(width: 78, height: 78)
@@ -45,22 +54,12 @@ struct BurstCameraView: View {
                     .disabled(!camera.isReady || camera.isCapturing || shots.count >= maxShots)
                     .accessibilityLabel("Scatta")
 
-                    HStack {
-                        if shots.isEmpty {
-                            Spacer()
-                            Button { camera.flip() } label: {
-                                Image(systemName: "arrow.triangle.2.circlepath.camera")
-                                    .font(.title3).frame(width: 52, height: 52)
-                            }
-                            .modifier(GlassCircle())
-                            .accessibilityLabel("Cambia fotocamera")
-                        } else {
-                            Spacer()
-                            sendButton
-                        }
+                    ZStack {
+                        if !shots.isEmpty { sendButton.transition(.scale.combined(with: .opacity)) }
                     }
-                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity)
                 }
+                .padding(.horizontal, 12)
                 .padding(.bottom, 24)
             }
             .foregroundStyle(.white)
@@ -105,7 +104,7 @@ struct BurstCameraView: View {
             .padding(.horizontal, 20)
         }
         .frame(height: 62)
-        .padding(.bottom, 12)
+        .padding(.bottom, 14)
     }
 
     private var sendButton: some View {
@@ -115,19 +114,21 @@ struct BurstCameraView: View {
             onSend(attachments)
             dismiss()
         } label: {
-            HStack(spacing: 6) {
-                Text("Invia")
-                Text("\(shots.count)")
-                    .font(.footnote.weight(.bold))
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(.white.opacity(0.25), in: Capsule())
-                Image(systemName: "arrow.up")
-            }
-            .font(.headline)
-            .padding(.horizontal, 16)
-            .frame(height: 52)
+            Image(systemName: "arrow.up")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .modifier(AccentGlassCircle())
+                .overlay(alignment: .topTrailing) {
+                    Text("\(shots.count)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(minWidth: 22, minHeight: 22)
+                        .background(.white, in: Circle())
+                        .offset(x: 6, y: -6)
+                }
         }
-        .modifier(ProminentActionStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel("Invia \(shots.count) foto")
     }
 
@@ -145,5 +146,16 @@ struct BurstCameraView: View {
     private func discard() {
         for shot in shots { ImageStore.shared.delete(shot.id) }
         shots = []
+    }
+}
+
+/// Cerchio colorato con effetto vetro (iOS 26+) o gradiente sulle versioni precedenti.
+struct AccentGlassCircle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(Theme.accent).interactive(), in: .circle)
+        } else {
+            content.background(Theme.gradient, in: Circle())
+        }
     }
 }

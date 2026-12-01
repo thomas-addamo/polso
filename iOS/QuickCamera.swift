@@ -87,10 +87,11 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published var shotCount = 0
 
     private let output = AVCapturePhotoOutput()
-    private var position: AVCaptureDevice.Position = .back
-    private var configured = false
+    private let queue = DispatchQueue(label: "polso.camera.session")
+    nonisolated(unsafe) private var position: AVCaptureDevice.Position = .back
+    nonisolated(unsafe) private var configured = false
     private var completion: ((UIImage) -> Void)?
-    private var rotation: AVCaptureDevice.RotationCoordinator?
+    nonisolated(unsafe) private var rotation: AVCaptureDevice.RotationCoordinator?
 
     func start() async {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -101,18 +102,22 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             denied = true
             return
         }
-        if !configured { configure() }
-        let session = session
-        Task.detached { if !session.isRunning { session.startRunning() } }
+        // Configurazione e avvio su una coda dedicata: l'anteprima parte senza bloccare l'interfaccia.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                if !self.configured { self.configure() }
+                if self.configured, !self.session.isRunning { self.session.startRunning() }
+                continuation.resume()
+            }
+        }
         isReady = configured
     }
 
     func stop() {
-        let session = session
-        Task.detached { if session.isRunning { session.stopRunning() } }
+        queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
-    private func configure() {
+    nonisolated private func configure() {
         session.beginConfiguration()
         session.sessionPreset = .photo
         defer { session.commitConfiguration() }
@@ -126,15 +131,17 @@ final class CameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     func flip() {
-        position = position == .back ? .front : .back
-        session.beginConfiguration()
-        for input in session.inputs { session.removeInput(input) }
-        if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
-           let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) {
-            session.addInput(input)
-            rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+        queue.async {
+            self.position = self.position == .back ? .front : .back
+            self.session.beginConfiguration()
+            for input in self.session.inputs { self.session.removeInput(input) }
+            if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: self.position),
+               let input = try? AVCaptureDeviceInput(device: device), self.session.canAddInput(input) {
+                self.session.addInput(input)
+                self.rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+            }
+            self.session.commitConfiguration()
         }
-        session.commitConfiguration()
     }
 
     func capture(_ completion: @escaping (UIImage) -> Void) {
