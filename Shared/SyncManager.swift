@@ -7,6 +7,15 @@ import WatchConnectivity
 ///   se l'altro dispositivo non è raggiungibile in quel momento).
 /// - All'avvio ogni lato chiede all'altro uno stato completo, inviato come file.
 /// - La chiave API e le impostazioni vanno dall'iPhone al Watch con l'application context.
+/// Registro della sincronizzazione (visibile con la console del dispositivo).
+func syncLog(_ message: String) {
+    #if os(iOS)
+    print("[sync iPhone] \(message)")
+    #else
+    print("[sync Watch] \(message)")
+    #endif
+}
+
 @MainActor
 final class SyncManager: NSObject {
     static let shared = SyncManager()
@@ -30,9 +39,14 @@ final class SyncManager: NSObject {
     }
 
     private var canSend: Bool {
-        guard let session, session.activationState == .activated else { return false }
+        guard let session, session.activationState == .activated else {
+            syncLog("canSend=false: sessione non attiva")
+            return false
+        }
         #if os(iOS)
-        return session.isPaired && session.isWatchAppInstalled
+        let ok = session.isPaired && session.isWatchAppInstalled
+        if !ok { syncLog("canSend=false: paired=\(session.isPaired) watchAppInstalled=\(session.isWatchAppInstalled)") }
+        return ok
         #else
         return true
         #endif
@@ -43,6 +57,7 @@ final class SyncManager: NSObject {
     private func sendUpsert(_ conversation: Conversation) {
         guard canSend, let data = try? JSONEncoder().encode(conversation) else { return }
         session?.transferUserInfo(["kind": "upsert", "data": data])
+        syncLog("upsert inviato (\(data.count) byte), in coda: \(session?.outstandingUserInfoTransfers.count ?? -1)")
         sendImages(in: [conversation], onlyNew: true)
     }
 
@@ -101,6 +116,13 @@ final class SyncManager: NSObject {
 
     fileprivate func didActivate() {
         isActive = true
+        if let session {
+            #if os(iOS)
+            syncLog("attiva: paired=\(session.isPaired) installed=\(session.isWatchAppInstalled) reachable=\(session.isReachable)")
+            #else
+            syncLog("attiva: reachable=\(session.isReachable) companionInstalled=\(session.isCompanionAppInstalled)")
+            #endif
+        }
         #if os(iOS)
         pushSettings()
         #else
@@ -112,6 +134,7 @@ final class SyncManager: NSObject {
     }
 
     fileprivate func handle(kind: String?, data: Data?, id: String?) {
+        syncLog("ricevuto \(kind ?? "?") (\(data?.count ?? 0) byte)")
         switch kind {
         case "upsert":
             if let data, let conversation = try? JSONDecoder().decode(Conversation.self, from: data) {
@@ -221,7 +244,16 @@ extension SyncManager: WCSessionDelegate {
         Task { @MainActor in self.handle(kind: kind, data: data, id: id) }
     }
 
+    nonisolated func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
+        if let error { syncLog("invio userInfo fallito: \(error.localizedDescription)") }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        syncLog("raggiungibilità: \(session.isReachable)")
+    }
+
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        if let error { syncLog("invio file fallito: \(error.localizedDescription)") }
         // Elimina solo i file temporanei della sincronizzazione completa, non le immagini.
         let url = fileTransfer.file.fileURL
         if url.lastPathComponent.hasPrefix("polso-sync-") {
